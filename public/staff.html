@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css">
+<title>Staff queue</title></head><body><main>
+<p class="salon">Deep Unisex Salon: staff</p>
+<form id="login">
+  <label for="pin">Staff PIN</label>
+  <input type="password" id="pin" inputmode="numeric" autocomplete="off">
+  <p class="err" id="err" role="alert"></p>
+  <button class="main" style="margin-top:0">Open queue</button>
+</form>
+<div id="app" hidden>
+  <div class="bar"><button class="main" id="next">Next customer</button></div>
+  <p class="err" id="note" role="alert" style="margin:0"></p>
+  <p id="told" class="told" role="status" hidden></p>
+  <button class="plain wide" id="addBtn" aria-expanded="false">+ Add customer</button>
+  <form class="card" id="addForm" novalidate hidden>
+    <label for="an" style="margin-top:0">Name</label>
+    <input type="text" id="an" maxlength="40" autocomplete="off">
+    <label for="ap">Phone (leave empty if none)</label>
+    <input type="tel" id="ap" inputmode="numeric" autocomplete="off">
+    <fieldset><legend>Service</legend><div class="opts" id="opts"></div></fieldset>
+    <p class="err" id="aerr" role="alert"></p>
+    <button class="main" style="margin-top:0">Add to queue</button>
+  </form>
+  <h2>In the chair</h2><div class="card" id="chairs"></div>
+  <h2 id="wh">Waiting</h2><div class="card" id="list"></div>
+  <p style="margin-top:28px"><button class="plain" id="reset">Reset demo</button></p>
+</div>
+</main><script>
+const $=(i)=>document.getElementById(i);let pin=sessionStorage.pin||'';
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+async function api(path='',body){
+  try{
+    const r=await fetch('/api/staff'+path,{method:body?'POST':'GET',headers:{'x-pin':pin,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+    const d=await r.json();
+    if(r.status===401){delete sessionStorage.pin;$('login').hidden=false;$('app').hidden=true;$('err').textContent=d.error;return}
+    if(!r.ok)return d;
+    sessionStorage.pin=pin;$('login').hidden=true;$('app').hidden=false;$('note').textContent='';draw(d);return d;
+  }catch{$('note').textContent=$('err').textContent='No connection. Trying again…'}
+}
+function row(c,i,chair){const r=el('div','row'),w=el('div','who');r.append(el('div','tok',chair?'✂':i+1),w);w.append(el('div','',c.name),el('div','mute',c.service+(c.wait!=null?(i?`, about ${c.wait} min`:', next'):'')));return r}
+function draw(d){
+  if(!$('opts').children.length)d.services.forEach((s,i)=>{
+    const l=el('label'),r=el('input'),t=el('span','',s);r.type='radio';r.name='service';r.value=s;r.checked=i===0;l.append(r,t);$('opts').append(l);
+  });
+  $('chairs').replaceChildren(...(d.chairs.length?d.chairs.map((c,i)=>{
+    const r=row(c,i,true),b=el('button','plain small','Not here');
+    b.onclick=()=>{
+      const last=c.missed>0;
+      if(confirm(last?`${c.name} missed a second time. Remove from the queue?`:`${c.name} is not here? The next customer will sit, and ${c.name} moves back 2 places.`)){$('told').hidden=true;api('/nothere',{id:c.id})}
+    };
+    r.append(b);return r}):[el('div','mute','Chairs are free.')]));
+  $('wh').textContent=`Waiting (${d.waiting.length})`;
+  $('list').replaceChildren(...(d.waiting.length?d.waiting.map((c,i)=>{
+    const r=row(c,i);
+    if(c.missed)r.querySelector('.mute').textContent+=' (missed turn)';
+    if(c.sample)r.append(el('div','mute','Sample'));
+    else if(!c.phone)r.append(el('div','mute','No phone'));
+    else{
+      const a=el('a','btn'+(c.messaged?' sent':''),c.messaged?'Send again':'WhatsApp');
+      const text=c.missed?`Hi ${c.name}, you missed your turn at ${d.salon}. Please come back now, we have kept a place for you.`:c.alert?`Hi ${c.name}, your turn at ${d.salon} is near. Please come back now.`:`Hi ${c.name}, your turn at ${d.salon} is in about ${c.wait} min. We will message you when it is near.`;
+      a.href=`https://wa.me/91${c.phone}?text=${encodeURIComponent(text)}`;a.target='_blank';a.rel='noopener';
+      a.onclick=()=>{api('/messaged',{id:c.id})};
+      r.append(a);
+    }
+    return r}):[el('div','mute','Nobody is waiting.')]));
+}
+$('login').onsubmit=(e)=>{e.preventDefault();pin=$('pin').value.trim();api()};
+$('addBtn').onclick=()=>{const open=$('addForm').hidden;$('addForm').hidden=!open;$('addBtn').setAttribute('aria-expanded',open);if(open)$('an').focus()};
+$('addForm').onsubmit=async(e)=>{
+  e.preventDefault();$('aerr').textContent='';
+  const b=e.target.querySelector('button');b.disabled=true;
+  const d=await api('/add',{name:$('an').value,phone:$('ap').value,service:document.querySelector('[name=service]:checked').value});
+  b.disabled=false;
+  if(!d||!d.added){$('aerr').textContent=d&&d.error||'Not added. Please try again.';return}
+  const a=d.added;$('told').textContent=`Tell ${a.name}: number ${a.number}, ${a.number>1?`about ${a.wait} min`:'you are next'}`;$('told').hidden=false;
+  $('an').value=$('ap').value='';$('addForm').hidden=true;$('addBtn').setAttribute('aria-expanded',false);
+};
+$('next').onclick=async()=>{$('told').hidden=true;$('next').disabled=true;await api('/next',{});$('next').disabled=false};
+$('reset').onclick=()=>{if(confirm('Clear the queue and bring back the sample customers?'))api('/reset',{})};
+if(pin)api();
+setInterval(()=>{if(!$('app').hidden)api()},3000);
+</script></body></html>

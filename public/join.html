@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css">
+<title>Join the queue</title></head><body><main>
+<p class="salon">Deep Unisex Salon</p>
+<h1 id="count">Join the queue</h1>
+<p class="mute" id="wait">Take a number and come back when it is your turn.</p>
+<form id="f" novalidate>
+  <label for="name">Your name</label>
+  <input type="text" id="name" autocomplete="given-name" maxlength="40">
+  <label for="phone">WhatsApp number</label>
+  <input type="tel" id="phone" inputmode="numeric" autocomplete="tel-national" placeholder="10-digit number">
+  <fieldset><legend>Service</legend><div class="opts" id="opts"></div></fieldset>
+  <p class="err" id="err" role="alert"></p>
+  <button class="main" id="go">Join queue</button>
+</form>
+<p class="mute" style="margin-top:14px">We use your number only to tell you when your turn is near.</p>
+</main><script>
+const $=(i)=>document.getElementById(i);
+async function info(first){
+  try{
+    const d=await (await fetch('/api/info')).json();
+    $('count').textContent=d.waiting?`${d.waiting} ${d.waiting===1?'person':'people'} waiting`:'No waiting right now';
+    $('wait').textContent=d.waiting?`About ${d.wait} min. Take a number, go out, and come back when it is your turn.`:'Join now and walk straight in.';
+    if(first)Object.keys(d.services).forEach((s,i)=>{
+      const l=document.createElement('label'),r=document.createElement('input'),t=document.createElement('span');
+      r.type='radio';r.name='service';r.value=s;r.checked=i===0;t.textContent=s;l.append(r,t);$('opts').append(l);
+    });
+    return true;
+  }catch{return false}
+}
+(async()=>{while(!(await info(true)))await new Promise(r=>setTimeout(r,2000));setInterval(info,5000)})();
+$('f').onsubmit=async(e)=>{
+  e.preventDefault();$('err').textContent='';$('go').disabled=true;
+  try{
+    const service=(document.querySelector('[name=service]:checked')||{}).value;
+    const r=await fetch('/api/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:$('name').value,phone:$('phone').value,service})});
+    const d=await r.json();
+    if(r.ok){location.href='/ticket?id='+encodeURIComponent(d.id);return}
+    $('err').textContent=d.error;
+  }catch{$('err').textContent='No connection. Please try again.'}
+  $('go').disabled=false;
+};
+</script></body></html>

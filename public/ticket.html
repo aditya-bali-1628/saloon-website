@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="/style.css">
+<title>My number</title></head><body><main>
+<p class="salon">Deep Unisex Salon</p>
+<div class="card ticket" aria-live="polite">
+  <p class="big" id="head">Loading…</p>
+  <p class="num" id="num"></p>
+  <p class="big" id="line"></p>
+  <p class="mute" id="sub"></p>
+</div>
+<p class="mute foot" id="foot" style="margin-top:16px;text-align:center">Keep this page open. It updates by itself.</p>
+</main><script>
+const $=(i)=>document.getElementById(i),id=new URLSearchParams(location.search).get('id')||'';
+let was=false;
+function show(go,head,num,line,sub){
+  document.body.classList.toggle('go',go);
+  $('head').textContent=head;$('num').textContent=num;$('line').textContent=line;$('sub').textContent=sub;
+  document.title=go?'Come back now!':'My number';
+  if(go&&!was&&navigator.vibrate)navigator.vibrate([300,150,300]);
+  was=go;
+}
+async function tick(){
+  try{
+    const r=await fetch('/api/ticket?id='+encodeURIComponent(id));
+    if(r.status===404){show(false,'Number not found','','Please join the queue again.','');return}
+    const d=await r.json(),me=`${d.name}, ${d.service}`;
+    $('foot').textContent='Keep this page open. It updates by itself.';
+    if(d.status==='done')show(false,'Thank you!','','See you again soon.',me);
+    else if(d.status==='removed')show(false,'You missed your turn','','Please ask at the counter.',me);
+    else if(d.status==='chair')show(true,'It is your turn','✓','Please go to the chair.',me);
+    else if(d.missed)show(true,'You missed your turn',d.ahead+1,'Please come back now',me);
+    else if(d.comeBack)show(true,'Please come back now',d.ahead+1,d.ahead?`Only ${d.ahead} ahead of you`:'You are next',me);
+    else show(false,'You are number',d.ahead+1,`About ${d.wait} min`,`${d.ahead} people ahead of you. ${me}`);
+  }catch{$('foot').textContent='No connection. Trying again…'}
+}
+tick();setInterval(tick,3000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
+</script></body></html>
